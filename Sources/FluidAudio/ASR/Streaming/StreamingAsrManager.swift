@@ -255,7 +255,7 @@ public actor StreamingAsrManager {
 
         // Reset decoder state for the current audio source
         if let asrManager = asrManager {
-            try await asrManager.resetDecoderState(for: audioSource)
+            try await sfrSpikeResetDecoderState(asrManager, for: audioSource)
         }
 
         // Reset sliding window state
@@ -376,7 +376,8 @@ public actor StreamingAsrManager {
             // Start frame offset is now handled by decoder's timeJump mechanism
 
             // Call AsrManager directly with deduplication
-            let (tokens, timestamps, confidences, _) = try await asrManager.transcribeStreamingChunk(
+            let (tokens, timestamps, confidences, _) = try await sfrSpikeTranscribeStreamingChunk(
+                asrManager,
                 windowSamples,
                 source: audioSource,
                 previousTokens: accumulatedTokens,
@@ -619,7 +620,7 @@ public actor StreamingAsrManager {
     private func resetDecoderForRecovery() async {
         if let asrManager = asrManager {
             do {
-                try await asrManager.resetDecoderState(for: audioSource)
+                try await sfrSpikeResetDecoderState(asrManager, for: audioSource)
                 logger.info("Successfully reset decoder state during error recovery")
             } catch {
                 logger.error("Failed to reset decoder state during recovery: \(error)")
