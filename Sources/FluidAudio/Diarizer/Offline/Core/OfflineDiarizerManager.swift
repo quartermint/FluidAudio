@@ -183,10 +183,26 @@ public final class OfflineDiarizerManager {
         let segmentationResult: (SegmentationOutput, TimeInterval)
         let embeddingResult: ([TimedEmbedding], TimeInterval)
         do {
-            async let awaitedSegmentation = segmentationTask.value
-            async let awaitedEmbeddings = embeddingTask.value
-            segmentationResult = try await awaitedSegmentation
-            embeddingResult = try await awaitedEmbeddings
+            // `segmentationTask` and `embeddingTask` are UNSTRUCTURED (`Task { ... }`), so a
+            // caller cancelling the task that called `process()` does NOT reach them: awaiting
+            // `.value` just keeps suspending while both keep burning CPU. A caller that wraps
+            // this call in a timeout therefore cannot enforce it -- the timeout throws, but the
+            // enclosing task group still waits on children that will never stop, so a hung run
+            // hangs forever instead of failing.
+            //
+            // Both processors already call `try Task.checkCancellation()` in their hot loops
+            // (OfflineSegmentationProcessor, OfflineEmbeddingExtractor, PLDATransform); nothing
+            // was tripping them. Forwarding cancellation explicitly makes those checks live, so
+            // a cancelled caller unwinds with CancellationError instead of stalling.
+            (segmentationResult, embeddingResult) = try await withTaskCancellationHandler {
+                async let awaitedSegmentation = segmentationTask.value
+                async let awaitedEmbeddings = embeddingTask.value
+                return try await (awaitedSegmentation, awaitedEmbeddings)
+            } onCancel: {
+                segmentationTask.cancel()
+                embeddingTask.cancel()
+                chunkContinuation.finish()
+            }
         } catch {
             segmentationTask.cancel()
             embeddingTask.cancel()
